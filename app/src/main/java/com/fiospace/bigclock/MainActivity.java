@@ -12,6 +12,8 @@ import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.net.Uri;
+import android.provider.Settings;
 import android.util.Log;
 import android.graphics.Paint;
 import android.util.TypedValue;
@@ -42,6 +44,8 @@ import java.util.concurrent.Executors;
 
 import com.fiospace.bitcoin_price_fetcher.BitcoinPriceFetcher;
 import com.fiospace.bigclock.datasources.openmeteo.FreeWeatherClient;
+import com.fiospace.bigclock.updates.AppUpdateHelper;
+import com.fiospace.bigclock.updates.OvernightStepBack;
 
 
 public class MainActivity extends AppCompatActivity implements SharedPreferences.OnSharedPreferenceChangeListener  {
@@ -70,6 +74,8 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
 
     String marketDataSource = "Coinbase";
 
+    private AppUpdateHelper appUpdates;
+
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -90,6 +96,14 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         setContentView(R.layout.activity_main);
         toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
+        toolbar.setSubtitleTextColor(0xFFFFFFFF);
+
+        // Never pops up Play's update screen on its own: the clock runs unattended, so it shows
+        // a tappable hint in the toolbar instead.
+        appUpdates = new AppUpdateHelper(this, available -> {
+            toolbar.setSubtitle(available ? "Update available \u2014 tap to install" : null);
+            toolbar.setOnClickListener(available ? v -> appUpdates.startUpdate() : null);
+        });
 
         // Keep the screen on
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -194,6 +208,7 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
             @Override
             public void run() {
                 getLocationAndFetchWeather();
+                appUpdates.checkForUpdate(false, null);
                 weatherUpdateHandler.postDelayed(this, updateFrequency);
             }
         };
@@ -225,6 +240,8 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         // Format the time to show only hours and minutes
         String currentTime = new SimpleDateFormat(showColon ? "h:mm" : "h mm", Locale.getDefault()).format(new Date());
         textViewTime.setText(currentTime);
+
+        OvernightStepBack.maybeStepBack(this, sharedPreferences, appUpdates);
 
         // Toggle the colon every second
         showColon = !showColon;
@@ -376,6 +393,25 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
             return true;
         }
 
+        if (item.getItemId() == R.id.action_check_update) {
+            appUpdates.checkForUpdate(true, available -> {
+                if (available) appUpdates.startUpdate();
+            });
+            return true;
+        }
+
+        if (item.getItemId() == R.id.action_allow_overnight_updates) {
+            if (OvernightStepBack.canReturn(this)) {
+                Toast.makeText(this, "Overnight updates are allowed", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Turn on \"Allow display over other apps\" for BigClock",
+                        Toast.LENGTH_LONG).show();
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            }
+            return true;
+        }
+
         // choose font for time
         if (item.getItemId() == R.id.action_choose_font) {
             // Show font chooser dialog
@@ -395,7 +431,10 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         Log.i(TAG,"onResume():" );
 
         super.onResume();
+        // Back in front (by alarm, after an update, or by hand): no pending return needed.
+        sharedPreferences.edit().putBoolean(OvernightStepBack.PREF_STEPPED_BACK, false).apply();
         getLocationAndFetchWeather();
+        appUpdates.checkForUpdate(false, null);
     }
 
     @Override

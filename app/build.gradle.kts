@@ -148,6 +148,7 @@ dependencies {
     implementation(libs.logging.interceptor)
     implementation(libs.play.services.location)
     implementation(libs.preference)
+    implementation(libs.app.update)
     //implementation(files("/Users/jtashiro/AndroidStudioProjects/bitcoin_price_fetcher2/build/libs/bitcoin_price_fetcher-1.0.jar"))
     //implementation(fileTree(dir: 'libs', include: ['*.jar']))
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar"))))
