@@ -1,5 +1,5 @@
 [versions]
-agp = "9.3.1"
+agp = "9.5.3"
 junit = "4.13.2"
 junitVersion = "1.2.1"
 espressoCore = "3.6.1"
@@ -14,6 +14,7 @@ loggingInterceptor = "5.0.0-alpha.14"
 playServicesLocation = "21.4.0"
 preference = "1.2.1"
 javaxMailApi = "1.6.2"
+appUpdate = "2.1.0"
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
@@ -30,6 +31,7 @@ logging-interceptor = { group = "com.squareup.okhttp3", name = "logging-intercep
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 preference = { group = "androidx.preference", name = "preference", version.ref = "preference" }
 javax-mail-api = { group = "javax.mail", name = "javax.mail-api", version.ref = "javaxMailApi" }
+app-update = { group = "com.google.android.play", name = "app-update", version.ref = "appUpdate" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
