@@ -8,7 +8,6 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -113,7 +112,6 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         textViewDate = findViewById(R.id.textViewDate);
         textViewWeather = findViewById(R.id.textViewWeather);
         textViewBTC = findViewById(R.id.textViewBTC);
-        //adjustFontSizes();
 
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
 
@@ -359,21 +357,6 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
 
     }
 
-    private float getFontScale() {
-        Configuration configuration = getResources().getConfiguration();
-        return configuration.fontScale;
-    }
-
-    private void adjustFontSizes() {
-        float fontScale = getFontScale();
-        Log.i(TAG, "fontScale=" + fontScale);
-
-        // Adjust the font sizes based on the scale
-        textViewTime.setTextSize(500 * fontScale);
-        textViewDate.setTextSize(80 * fontScale);
-        textViewWeather.setTextSize(125 * fontScale);
-    }
-
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         Log.d("MainActivity", "onCreateOptionsMenu called");
@@ -412,18 +395,7 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
             return true;
         }
 
-        // choose font for time
-        if (item.getItemId() == R.id.action_choose_font) {
-            // Show font chooser dialog
-            showFontChooserDialog();
-            return true;
-        }
         return super.onOptionsItemSelected(item);
-    }
-
-    private void showFontChooserDialog() {
-        // Create and show the font chooser dialog
-        // You can use DialogFragment or create a custom dialog
     }
 
     @Override

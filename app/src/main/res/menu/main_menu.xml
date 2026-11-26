@@ -6,10 +6,6 @@
         android:title="Weather Location"
         app:showAsAction="never" />
     <item
-        android:id="@+id/action_choose_font"
-        android:title="Choose Font"
-        app:showAsAction="never" />
-    <item
         android:id="@+id/action_check_update"
         android:title="Check for update"
         app:showAsAction="never" />
