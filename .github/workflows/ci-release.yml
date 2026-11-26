@@ -4,12 +4,23 @@ on:
   push:
     branches:
       - main
+    # Changes that can't affect the app don't need a Play release.
+    paths-ignore:
+      - '**.md'
+      - '.idea/**'
+      - 'docs/**'
+      - 'store-assets/**'
   workflow_dispatch:
     inputs:
       track:
         description: 'Play store track to publish to (internal, alpha, beta, production)'
         required: false
         default: 'alpha'
+
+# Run releases one at a time so two quick pushes can't both read the same VERSION_CODE.
+concurrency:
+  group: ci-release
+  cancel-in-progress: false
 
 jobs:
   build-release:
@@ -21,12 +32,15 @@ jobs:
       HAS_PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
+          # Build the branch tip, not the triggering commit, so a queued run picks up the
+          # VERSION_CODE bump committed by the run before it.
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -67,9 +81,20 @@ jobs:
         run: |
           ./gradlew :app:clean :app:bundleRelease -PbumpVersion=true --no-daemon --warning-mode all
 
+      # Push the bump before publishing. If it can't be pushed, stop here: otherwise the next
+      # run would reuse this VERSION_CODE and Play would reject the upload.
+      - name: Commit and push bumped version.properties
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add app/version.properties
+          git diff --staged --quiet || git commit -m "Bump version code to $(grep VERSION_CODE app/version.properties | cut -d= -f2) [skip ci]"
+          git pull --rebase --autostash origin main
+          git push origin HEAD:main
+
       - name: Upload mapping file as artifact (optional)
         if: ${{ hashFiles('app/build/outputs/mapping/release/mapping.txt') != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: mapping.txt
           path: app/build/outputs/mapping/release/mapping.txt
@@ -81,28 +106,28 @@ jobs:
           echo "Publishing to Play track: $TRACK"
           ./gradlew :app:publishReleaseBundle -PplayServiceAccountCredentials=play-service-account.json -Ptrack="$TRACK" --no-daemon
 
-      - name: Commit bumped version.properties
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add app/version.properties
-          git diff --staged --quiet || git commit -m "Bump version code to $(grep VERSION_CODE app/version.properties | cut -d= -f2) [skip ci]"
-          git push origin HEAD:main || true
-
+      # A tag and GitHub release are made once per version name. Builds that reuse a version
+      # name still publish to Play, but leave the existing tag and release untouched.
       - name: Create Git tag
         id: tag
         run: |
           VERSION=$(./gradlew -q :app:printVersion | sed -n 's/Version Name: //p' | tr -d '\r')
           TAG_NAME="v${VERSION}"
-          echo "Tagging $TAG_NAME"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag $TAG_NAME || true
-          git push origin --tags || true
-          echo "tag=$TAG_NAME" >> $GITHUB_OUTPUT
+          echo "tag=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          git fetch --tags --force --quiet origin
+          if git rev-parse -q --verify "refs/tags/$TAG_NAME" >/dev/null; then
+            echo "::warning::Tag $TAG_NAME already exists, so this build was published to Play but not tagged, and the $TAG_NAME GitHub release was left unchanged. Bump VERSION_MAJOR/MINOR/PATCH in app/version.properties to cut a new release."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Tagging $TAG_NAME"
+            git tag "$TAG_NAME"
+            git push origin "refs/tags/$TAG_NAME"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Create GitHub Release with AAB
-        uses: softprops/action-gh-release@v1
+        if: steps.tag.outputs.new == 'true'
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: ${{ steps.tag.outputs.tag }}
