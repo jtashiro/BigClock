@@ -1,0 +1,11 @@
+# BigClock tablets for scripts/deploy-tablets.sh. Copy to scripts/tablets.conf (not committed).
+#
+# name       serial (from: scripts/deploy-tablets.sh --discover)   ip (optional)
+#
+# The IP is only needed for tablets using "adb tcpip 5555"; paired Wireless debugging tablets
+# are found by serial wherever they are. A bare IP means port 5555; "ip:port" also works.
+clock-01     SERIAL_OF_TABLET_1    192.168.1.201
+clock-02     SERIAL_OF_TABLET_2    192.168.1.202
+clock-03     SERIAL_OF_TABLET_3
+clock-04     SERIAL_OF_TABLET_4
+clock-05     SERIAL_OF_TABLET_5

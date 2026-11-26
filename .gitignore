@@ -20,3 +20,6 @@ local.properties
 app/keystore.jks
 keystore.properties
 play-service-account.json
+
+# Tablet serials/IPs for scripts/deploy-tablets.sh
+scripts/tablets.conf
