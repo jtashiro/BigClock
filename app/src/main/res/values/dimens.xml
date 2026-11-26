@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Largest text size for the bottom row (date, BTC, temp); shrunk in code to fit the width. -->
+    <dimen name="bottom_row_max_text">90sp</dimen>
+</resources>

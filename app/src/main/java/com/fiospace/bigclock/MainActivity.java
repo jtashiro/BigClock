@@ -9,20 +9,22 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.location.Location;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.graphics.Paint;
+import android.util.TypedValue;
 import android.view.Menu;
+import android.view.View;
+import android.widget.TextView;
 import android.view.MenuItem;
 import android.view.WindowManager;
 import android.widget.Toast;
 
 import com.google.android.gms.location.FusedLocationProviderClient;
 import com.google.android.gms.location.LocationServices;
-import com.google.android.gms.tasks.OnSuccessListener;
-import com.google.android.gms.tasks.Task;
+import com.google.android.gms.location.Priority;
 import com.google.android.material.textview.MaterialTextView;
 
 import org.json.JSONObject;
@@ -39,9 +41,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import com.fiospace.bitcoin_price_fetcher.BitcoinPriceFetcher;
-import com.fiospace.bigclock.datasources.homebrew.ForecastData;
-import com.fiospace.bigclock.datasources.homebrew.WeatherData;
-import com.fiospace.bigclock.datasources.nws.NationalWeatherServiceAPIClient;
+import com.fiospace.bigclock.datasources.openmeteo.FreeWeatherClient;
 
 
 public class MainActivity extends AppCompatActivity implements SharedPreferences.OnSharedPreferenceChangeListener  {
@@ -104,7 +104,8 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
 
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 1);
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
         }
 
         executorService = Executors.newSingleThreadExecutor();
@@ -127,49 +128,64 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         String locationMode = sharedPreferences.getString(
                 LocationSettingsActivity.PREF_LOCATION_MODE, LocationSettingsActivity.LOCATION_MODE_DEVICE);
 
-        if (LocationSettingsActivity.LOCATION_MODE_ZIP.equals(locationMode)) {
+        if (LocationSettingsActivity.LOCATION_MODE_ZIP.equals(locationMode)
+                && sharedPreferences.contains(LocationSettingsActivity.PREF_ZIP_LATITUDE)) {
+            // User override: coordinates were resolved from the zip when it was saved.
             double lat = sharedPreferences.getFloat(LocationSettingsActivity.PREF_ZIP_LATITUDE, 0f);
             double lon = sharedPreferences.getFloat(LocationSettingsActivity.PREF_ZIP_LONGITUDE, 0f);
-            fetchWeather(lat, lon);
+            fetchWeather(lat, lon, false);
             return;
         }
 
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             return;
         }
-        Task<Location> locationTask = fusedLocationClient.getLastLocation();
-        locationTask.addOnSuccessListener(new OnSuccessListener<Location>() {
-            @Override
-            public void onSuccess(Location location) {
-                if (location != null) {
-                    double lat = location.getLatitude();
-                    double lon = location.getLongitude();
-                    fetchWeather(lat, lon);
-                } else {
-                    Toast.makeText(MainActivity.this, "Location not found", Toast.LENGTH_SHORT).show();
-                }
+        fusedLocationClient.getLastLocation().addOnSuccessListener(location -> {
+            if (location != null) {
+                fetchWeather(location.getLatitude(), location.getLongitude(), true);
+                return;
             }
+            // No cached fix (e.g. fresh boot): ask for a current one.
+            fusedLocationClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+                    .addOnSuccessListener(current -> {
+                        if (current != null) {
+                            fetchWeather(current.getLatitude(), current.getLongitude(), true);
+                        } else {
+                            Toast.makeText(MainActivity.this,
+                                    "Location not found - set a zip code in Weather Location",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
         });
     }
 
-    private void fetchWeather(double lat, double lon) {
+    /**
+     * Fetches the current temperature from Open-Meteo (free, no API key) on a background thread.
+     * When the coordinates came from the device, also records the nearest zip code so the
+     * settings screen can show it and the user can override it.
+     */
+    private void fetchWeather(double lat, double lon, boolean fromDevice) {
         Log.i(TAG, "fetchWeather API call");
-
-        WeatherData weatherData = new WeatherData();
-        ForecastData forecastData = new ForecastData();
-
-        NationalWeatherServiceAPIClient client = new NationalWeatherServiceAPIClient(
-                lat, lon, weatherData, forecastData,
-                result -> {
-                    if (result != null) {
-                        int roundedTemp = Math.round(Float.parseFloat(weatherData.getTemperature()));
-                        String tempStringH = getString(R.string.temp, roundedTemp);
-                        runOnUiThread(() -> textViewWeather.setText(tempStringH));
-                    } else {
-                        Log.e(TAG, "Failed to fetch weather from National Weather Service");
-                    }
-                }, this);
-        client.execute();
+        executorService.execute(() -> {
+            if (fromDevice) {
+                FreeWeatherClient.PostalLocation nearest = FreeWeatherClient.reverseGeocode(this, lat, lon);
+                if (nearest != null) {
+                    sharedPreferences.edit()
+                            .putString(LocationSettingsActivity.PREF_DETECTED_ZIP, nearest.postalCode)
+                            .putString(LocationSettingsActivity.PREF_DETECTED_COUNTRY, nearest.countryCode)
+                            .putString(LocationSettingsActivity.PREF_DETECTED_PLACE, nearest.placeName)
+                            .apply();
+                }
+            }
+            Double tempF = FreeWeatherClient.fetchCurrentTemperatureF(lat, lon);
+            if (tempF == null) {
+                Log.e(TAG, "Failed to fetch weather from Open-Meteo");
+                return;
+            }
+            String tempString = getString(R.string.temp, (int) Math.round(tempF));
+            runOnUiThread(() -> setBottomRowText(textViewWeather, tempString));
+        });
     }
 
     private void startWeatherUpdates() {
@@ -181,7 +197,8 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
                 weatherUpdateHandler.postDelayed(this, updateFrequency);
             }
         };
-        weatherUpdateHandler.post(weatherUpdateRunnable);
+        // onResume() does the first fetch; this just schedules the periodic refresh.
+        weatherUpdateHandler.postDelayed(weatherUpdateRunnable, updateFrequency);
     }
 
     private void stopWeatherUpdates() {
@@ -197,13 +214,13 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         if (requestCode == 1 && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             getLocationAndFetchWeather();
         } else {
-            Toast.makeText(this, "Permission denied", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Location denied - set a zip code in Weather Location", Toast.LENGTH_LONG).show();
         }
     }
 
     private void updateTime() {
         String currentDate = new SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(new Date());
-        textViewDate.setText(currentDate);
+        setBottomRowText(textViewDate, currentDate);
 
         // Format the time to show only hours and minutes
         String currentTime = new SimpleDateFormat(showColon ? "h:mm" : "h mm", Locale.getDefault()).format(new Date());
@@ -212,6 +229,42 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         // Toggle the colon every second
         showColon = !showColon;
         showColon = true;
+    }
+
+    /** Sets text on a bottom-row view and re-fits the row only when the text actually changed. */
+    private void setBottomRowText(TextView view, String text) {
+        if (text.contentEquals(view.getText())) return;
+        view.setText(text);
+        fitBottomRow();
+    }
+
+    /**
+     * Gives the date, BTC price and temperature one shared text size: the largest size up to
+     * R.dimen.bottom_row_max_text at which all three fit side by side on one line.
+     */
+    private void fitBottomRow() {
+        View row = findViewById(R.id.dateWeatherLayout);
+        row.post(() -> {
+            TextView[] views = {textViewDate, textViewBTC, textViewWeather};
+            float maxPx = getResources().getDimension(R.dimen.bottom_row_max_text);
+            float minGapPx = 24 * getResources().getDisplayMetrics().density;
+            float available = row.getWidth() - row.getPaddingStart() - row.getPaddingEnd()
+                    - minGapPx * (views.length - 1);
+            if (available <= 0) return;
+
+            // Text width scales linearly with size, so measure once at a reference size.
+            final float refPx = 100f;
+            Paint paint = new Paint(textViewDate.getPaint());
+            paint.setTextSize(refPx);
+            float totalWidth = 0;
+            for (TextView v : views) {
+                totalWidth += paint.measureText(v.getText().toString());
+            }
+            float size = totalWidth > 0 ? Math.min(maxPx, refPx * available / totalWidth) : maxPx;
+            for (TextView v : views) {
+                v.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+            }
+        });
     }
 
     /**
@@ -242,7 +295,7 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
                 //String marketDataSource = "Coinbase";
                 String formattedPrice = BitcoinPriceFetcher.getPrice(marketDataSource);
                 Log.i(TAG,marketDataSource + " BTC Price: " + formattedPrice);
-                runOnUiThread(() -> textViewBTC.setText(formattedPrice));
+                runOnUiThread(() -> setBottomRowText(textViewBTC, formattedPrice));
 
                 /**
                 Log.i(TAG, "fetchMarketData() API call.");

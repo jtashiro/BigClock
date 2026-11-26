@@ -32,9 +32,17 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="#FFFFFF"
-            android:text="Use zip/postal code" />
+            android:text="Override with zip/postal code" />
 
     </RadioGroup>
+
+    <TextView
+        android:id="@+id/detectedLocationText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="#AAAAAA"
+        android:textSize="14sp" />
 
     <EditText
         android:id="@+id/zipCodeEditText"
