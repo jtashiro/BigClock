@@ -1,5 +1,6 @@
 package com.fiospace.bigclock;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.preference.PreferenceManager;
@@ -11,7 +12,6 @@ import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.net.Uri;
 import android.provider.Settings;
 import android.util.Log;
 import android.graphics.Paint;
@@ -179,7 +179,7 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
      */
     private void fetchWeather(double lat, double lon, boolean fromDevice) {
         Log.i(TAG, "fetchWeather API call");
-        executorService.execute(() -> {
+        runInBackground(() -> {
             if (fromDevice) {
                 FreeWeatherClient.PostalLocation nearest = FreeWeatherClient.reverseGeocode(this, lat, lon);
                 if (nearest != null) {
@@ -246,6 +246,22 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         showColon = true;
     }
 
+    /**
+     * Runs work on this screen's background thread. Location and timer callbacks can arrive after Android has already closed this
+     * copy of the screen (e.g. it is recreated right after launch), when the executor is shut down: those are dropped, not crashed on.
+     */
+    private void runInBackground(Runnable work) {
+        if (executorService.isShutdown() || isDestroyed()) {
+            Log.i(TAG, "Screen closed; skipping background work");
+            return;
+        }
+        try {
+            executorService.execute(work);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            Log.i(TAG, "Screen closed; skipping background work");
+        }
+    }
+
     /** Sets text on a bottom-row view and re-fits the row only when the text actually changed. */
     private void setBottomRowText(TextView view, String text) {
         if (text.contentEquals(view.getText())) return;
@@ -304,7 +320,7 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
     }
 
     private void fetchMarketData() {
-        executorService.execute(() -> {
+        runInBackground(() -> {
             try {
                 /**/
                 //String marketDataSource = "Coinbase";
@@ -389,8 +405,7 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
             } else {
                 Toast.makeText(this, "Turn on \"Allow display over other apps\" for BigClock",
                         Toast.LENGTH_LONG).show();
-                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName())));
+                OvernightStepBack.openPermissionSettings(this);
             }
             return true;
         }
@@ -407,6 +422,28 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         sharedPreferences.edit().putBoolean(OvernightStepBack.PREF_STEPPED_BACK, false).apply();
         getLocationAndFetchWeather();
         appUpdates.checkForUpdate(false, null);
+        askForOvernightUpdatesOnce();
+    }
+
+    /**
+     * Overnight updates are on by default, but on Android 10+ they need "Display over other apps", which only the user (or adb)
+     * can grant. Ask for it once; afterwards it stays available from the menu ("Allow overnight updates").
+     */
+    private void askForOvernightUpdatesOnce() {
+        if (OvernightStepBack.canReturn(this)
+                || sharedPreferences.getBoolean(OvernightStepBack.PREF_PERMISSION_ASKED, false)) {
+            return;
+        }
+        sharedPreferences.edit().putBoolean(OvernightStepBack.PREF_PERMISSION_ASKED, true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("Allow overnight updates?")
+                .setMessage("Google Play won't update BigClock while it is on screen. When an update is available, BigClock "
+                        + "steps aside for about 20 minutes around 3 AM so Play can install it, then comes back.\n\n"
+                        + "To come back by itself, BigClock needs \"Display over other apps\". On the next screen, turn it on "
+                        + "for BigClock.")
+                .setPositiveButton("Allow", (d, w) -> OvernightStepBack.openPermissionSettings(this))
+                .setNegativeButton("Not now", null)
+                .show();
     }
 
     @Override

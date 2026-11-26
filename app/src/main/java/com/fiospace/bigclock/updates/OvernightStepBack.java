@@ -6,6 +6,8 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Build;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -30,6 +32,8 @@ public final class OvernightStepBack {
     public static final int AWAY_MINUTES = 20;
 
     private static final String PREF_LAST_DAY = "OVERNIGHT_STEP_BACK_DAY";
+    /** Set once BigClock has asked for "Display over other apps", so it asks only once. */
+    public static final String PREF_PERMISSION_ASKED = "OVERNIGHT_PERMISSION_ASKED";
     /** Set while stepped back; ReturnToClockReceiver only relaunches when it is set. */
     public static final String PREF_STEPPED_BACK = "OVERNIGHT_STEPPED_BACK";
 
@@ -56,8 +60,18 @@ public final class OvernightStepBack {
         });
     }
 
+    /**
+     * Whether BigClock can bring itself back to the front from the background. Android 9 and older allow that to any app;
+     * Android 10+ only to apps with "Display over other apps".
+     */
     public static boolean canReturn(Context context) {
-        return Settings.canDrawOverlays(context);
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(context);
+    }
+
+    /** Opens the system screen where the user turns on "Display over other apps" for BigClock. */
+    public static void openPermissionSettings(Activity activity) {
+        activity.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + activity.getPackageName())));
     }
 
     private static void scheduleReturn(Context context, int minutes) {
