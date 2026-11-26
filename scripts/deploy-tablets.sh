@@ -64,7 +64,8 @@ fi
 connected_devices() {
     "$ADB" devices | awk 'NR > 1 && $2 == "device" { print $1 }' | while read -r id; do
         serial=$("$ADB" -s "$id" shell getprop ro.serialno </dev/null 2>/dev/null | tr -d '\r')
-        echo "$id ${serial:-unknown}"
+        # Some builds (e.g. Android-x86) report no serial; fall back to the adb id (ip:port).
+        echo "$id ${serial:-$id}"
     done
 }
 
@@ -148,7 +149,7 @@ deploy_one() {
             "$ADB" -s "$id" uninstall "$PKG" </dev/null >/dev/null 2>&1
             log=$("$ADB" -s "$id" install -r -d -g "$APK" </dev/null 2>&1)
         else
-            echo "FAILED  has the Google Play copy (different signing key); re-run with --replace" > "$out"
+            echo "FAILED  installed copy is signed with a different key (Google Play or another build); re-run with --replace" > "$out"
             return
         fi
     fi

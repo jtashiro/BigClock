@@ -4,6 +4,7 @@
 #
 # The IP is only needed for tablets using "adb tcpip 5555"; paired Wireless debugging tablets
 # are found by serial wherever they are. A bare IP means port 5555; "ip:port" also works.
+# Tablets that report no serial (e.g. Android-x86) use their adb id as the serial: "ip:5555".
 clock-01     SERIAL_OF_TABLET_1    192.168.1.201
 clock-02     SERIAL_OF_TABLET_2    192.168.1.202
 clock-03     SERIAL_OF_TABLET_3
