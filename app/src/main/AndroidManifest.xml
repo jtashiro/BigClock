@@ -25,6 +25,10 @@
             android:label="Weather Location" >
         </activity>
         <activity
+            android:name=".display.DisplaySettingsActivity"
+            android:exported="false"
+            android:label="Display" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>

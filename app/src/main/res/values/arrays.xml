@@ -9,4 +9,29 @@
         <item>reply</item>
         <item>reply_all</item>
     </string-array>
+
+    <!-- Display settings -->
+    <string-array name="clock_face_entries">
+        <item>Digital</item>
+        <item>Analog — round</item>
+        <item>Analog — square</item>
+        <item>Analog — rectangle (fills the screen)</item>
+    </string-array>
+
+    <string-array name="clock_face_values">
+        <item>digital</item>
+        <item>analog_round</item>
+        <item>analog_square</item>
+        <item>analog_rect</item>
+    </string-array>
+
+    <string-array name="numerals_entries">
+        <item>Normal (1–12)</item>
+        <item>Roman (I–XII)</item>
+    </string-array>
+
+    <string-array name="numerals_values">
+        <item>arabic</item>
+        <item>roman</item>
+    </string-array>
 </resources>

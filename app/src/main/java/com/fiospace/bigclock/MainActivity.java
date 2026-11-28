@@ -15,6 +15,11 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
 import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
+import android.widget.Space;
 import android.util.TypedValue;
 import android.view.Menu;
 import android.view.View;
@@ -43,6 +48,9 @@ import java.util.concurrent.Executors;
 
 import com.fiospace.bitcoin_price_fetcher.BitcoinPriceFetcher;
 import com.fiospace.bigclock.datasources.openmeteo.FreeWeatherClient;
+import com.fiospace.bigclock.display.AnalogClockView;
+import com.fiospace.bigclock.display.DisplaySettings;
+import com.fiospace.bigclock.display.DisplaySettingsActivity;
 import com.fiospace.bigclock.updates.AppUpdateHelper;
 import com.fiospace.bigclock.updates.OvernightStepBack;
 
@@ -53,7 +61,18 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
     private Toolbar toolbar;
     private MaterialTextView textViewTime;
     private MaterialTextView textViewDate;
+    /** Day of the week, shown on its own only in the corner layout (otherwise it is part of textViewDate). */
+    private MaterialTextView textViewDay;
+    /** "BTC" label above the price, shown only in the corner layout. */
+    private MaterialTextView textViewTicker;
+    /** Ticker label size relative to the other corner text. */
+    private static final float TICKER_SCALE = 0.45f;
     private MaterialTextView textViewWeather;
+    private AnalogClockView analogClock;
+    /** True when day, date, temperature and price sit in the four corners around a round or square face. */
+    private boolean infoInCorners;
+    /** Bottom-row text size cap: 1.0 for the digital clock, smaller for analog faces so the face gets more room. */
+    private float bottomRowScale = 1f;
 
     private Handler handler = new Handler();
     private Runnable runnable;
@@ -110,8 +129,21 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
 
         textViewTime = findViewById(R.id.textViewTime);
         textViewDate = findViewById(R.id.textViewDate);
+        textViewDay = new MaterialTextView(this);
+        textViewDay.setIncludeFontPadding(false);
+        textViewDay.setMaxLines(1);
+        textViewTicker = new MaterialTextView(this);
+        textViewTicker.setIncludeFontPadding(false);
+        textViewTicker.setMaxLines(1);
+        textViewTicker.setText("BTC");
         textViewWeather = findViewById(R.id.textViewWeather);
         textViewBTC = findViewById(R.id.textViewBTC);
+        analogClock = findViewById(R.id.analogClock);
+        // Re-fit the info text when the screen size changes (first layout, rotation, split screen).
+        findViewById(R.id.rootLayout).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) fitInfoText();
+        });
+        applyDisplaySettings();
 
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
 
@@ -232,12 +264,13 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
     }
 
     private void updateTime() {
-        String currentDate = new SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(new Date());
-        setBottomRowText(textViewDate, currentDate);
+        setBottomRowText(textViewDate, formatDate());
+        if (infoInCorners) setBottomRowText(textViewDay, formatDay());
 
         // Format the time to show only hours and minutes
         String currentTime = new SimpleDateFormat(showColon ? "h:mm" : "h mm", Locale.getDefault()).format(new Date());
         textViewTime.setText(currentTime);
+        if (analogClock.getVisibility() == View.VISIBLE) analogClock.invalidate();
 
         OvernightStepBack.maybeStepBack(this, sharedPreferences, appUpdates);
 
@@ -262,22 +295,145 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         }
     }
 
-    /** Sets text on a bottom-row view and re-fits the row only when the text actually changed. */
+    /** The date: with the day in front, except in the corner layout where the day has its own corner. */
+    private String formatDate() {
+        return new SimpleDateFormat(infoInCorners ? "MMM d" : "EEE, MMM d", Locale.getDefault()).format(new Date());
+    }
+
+    private String formatDay() {
+        return new SimpleDateFormat("EEEE", Locale.getDefault()).format(new Date());
+    }
+
+    /** Sets text on a date/price/temperature view and re-fits the text only when it actually changed. */
     private void setBottomRowText(TextView view, String text) {
         if (text.contentEquals(view.getText())) return;
         view.setText(text);
-        fitBottomRow();
+        fitInfoText();
+    }
+
+    private void fitInfoText() {
+        if (infoInCorners) fitCorners(); else fitBottomRow();
+    }
+
+    private TextView[] infoViews() {
+        return new TextView[]{textViewDay, textViewDate, textViewBTC, textViewWeather};
+    }
+
+    /**
+     * Puts the info either in the row along the bottom, or in the four corners around the clock: day upper left,
+     * date lower left, temperature upper right, price (with a "BTC" label above it) lower right. The views are moved, not copied, so updates need
+     * no knowledge of where they are.
+     */
+    private void arrangeInfo(boolean corners) {
+        infoInCorners = corners;
+        ViewGroup row = findViewById(R.id.dateWeatherLayout);
+        ViewGroup left = findViewById(R.id.leftInfoColumn);
+        ViewGroup right = findViewById(R.id.rightInfoColumn);
+        for (TextView v : infoViews()) {
+            if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
+        }
+        if (textViewTicker.getParent() != null) ((ViewGroup) textViewTicker.getParent()).removeView(textViewTicker);
+        row.removeAllViews();
+        left.removeAllViews();
+        right.removeAllViews();
+        if (corners) {
+            left.addView(textViewDay, wrap());
+            left.addView(new Space(this), new LinearLayout.LayoutParams(0, 0, 1f));
+            left.addView(textViewDate, wrap());
+            right.addView(textViewWeather, wrap());
+            right.addView(new Space(this), new LinearLayout.LayoutParams(0, 0, 1f));
+            right.addView(textViewTicker, wrap());
+            right.addView(textViewBTC, wrap());
+        } else {
+            row.addView(textViewDate, wrap());
+            row.addView(new Space(this), new LinearLayout.LayoutParams(0, 0, 1f));
+            row.addView(textViewBTC, wrap());
+            row.addView(new Space(this), new LinearLayout.LayoutParams(0, 0, 1f));
+            row.addView(textViewWeather, wrap());
+        }
+        row.setVisibility(corners ? View.GONE : View.VISIBLE);
+        left.setVisibility(corners ? View.VISIBLE : View.GONE);
+        right.setVisibility(corners ? View.VISIBLE : View.GONE);
+
+        // With the info in the corners, the face can run all the way to the bottom of the screen.
+        RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) analogClock.getLayoutParams();
+        if (corners) {
+            lp.removeRule(RelativeLayout.ABOVE);
+            lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+        } else {
+            lp.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+            lp.addRule(RelativeLayout.ABOVE, R.id.dateWeatherLayout);
+        }
+        analogClock.setLayoutParams(lp);
+
+        textViewDate.setText(formatDate());
+        textViewDay.setText(formatDay());
+    }
+
+    private static LinearLayout.LayoutParams wrap() {
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    /**
+     * Corner layout: one shared text size for all four items, the largest (up to R.dimen.bottom_row_max_text) at
+     * which each corner's text stays clear of the face. Text clears it either by fitting in the strip beside the face
+     * (landscape) or in the strip above/below it (portrait), whichever allows the bigger text.
+     */
+    private void fitCorners() {
+        View root = findViewById(R.id.rootLayout);
+        root.post(() -> {
+            if (!infoInCorners || root.getWidth() == 0) return;
+            float density = getResources().getDisplayMetrics().density;
+            View left = findViewById(R.id.leftInfoColumn);
+            float edgePad = left.getPaddingStart();
+            float gap = 8 * density;
+
+            // The clock view runs from below the toolbar to the bottom of the screen, full width.
+            float areaW = root.getWidth();
+            float areaH = root.getHeight() - toolbar.getHeight();
+            float face = AnalogClockView.compactFaceSize(
+                    areaW - analogClock.getPaddingLeft() - analogClock.getPaddingRight(),
+                    areaH - analogClock.getPaddingTop() - analogClock.getPaddingBottom());
+            float sideStrip = (areaW - face) / 2f - edgePad - gap;
+            float topStrip = (areaH - face) / 2f - gap;
+
+            // Text scales linearly with size, so measure once at a reference size.
+            final float refPx = 100f;
+            Paint paint = new Paint(textViewDate.getPaint());
+            paint.setTextSize(refPx);
+            float widest = 0;
+            for (TextView v : infoViews()) {
+                widest = Math.max(widest, paint.measureText(v.getText().toString()));
+            }
+            if (widest <= 0) return;
+            Paint.FontMetrics fm = paint.getFontMetrics();
+            float lineHeight = fm.descent - fm.ascent;
+
+            float besideSize = sideStrip > 0 ? refPx * sideStrip / widest : 0;
+            // Above/below the face: limited by the strip's height and by half the width.
+            float halfWidth = areaW / 2f - edgePad - gap;
+            // The lower-right corner stacks the ticker label on the price, so it needs the most height.
+            float cornerHeight = lineHeight * (1f + TICKER_SCALE);
+            float aboveSize = topStrip > 0 ? Math.min(refPx * topStrip / cornerHeight, refPx * halfWidth / widest) : 0;
+            float maxPx = getResources().getDimension(R.dimen.bottom_row_max_text);
+            float size = Math.min(maxPx, Math.max(besideSize, aboveSize));
+            if (size <= 0) return;
+            for (TextView v : infoViews()) {
+                v.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+            }
+            textViewTicker.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * TICKER_SCALE);
+        });
     }
 
     /**
      * Gives the date, BTC price and temperature one shared text size: the largest size up to
-     * R.dimen.bottom_row_max_text at which all three fit side by side on one line.
+     * R.dimen.bottom_row_max_text (scaled down for analog faces) at which all three fit side by side on one line.
      */
     private void fitBottomRow() {
         View row = findViewById(R.id.dateWeatherLayout);
         row.post(() -> {
             TextView[] views = {textViewDate, textViewBTC, textViewWeather};
-            float maxPx = getResources().getDimension(R.dimen.bottom_row_max_text);
+            float maxPx = getResources().getDimension(R.dimen.bottom_row_max_text) * bottomRowScale;
             float minGapPx = 24 * getResources().getDisplayMetrics().density;
             float available = row.getWidth() - row.getPaddingStart() - row.getPaddingEnd()
                     - minGapPx * (views.length - 1);
@@ -386,6 +542,11 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
     public boolean onOptionsItemSelected(MenuItem item) {
         Log.d("MainActivity", "onOptionsItemSelected called with item id: " + item.getItemId());
 
+        if (item.getItemId() == R.id.action_display_settings) {
+            startActivity(new Intent(this, DisplaySettingsActivity.class));
+            return true;
+        }
+
         if (item.getItemId() == R.id.action_location_settings) {
             Intent intent = new Intent(this, LocationSettingsActivity.class);
             startActivity(intent);
@@ -420,9 +581,49 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         super.onResume();
         // Back in front (by alarm, after an update, or by hand): no pending return needed.
         sharedPreferences.edit().putBoolean(OvernightStepBack.PREF_STEPPED_BACK, false).apply();
+        applyDisplaySettings();
         getLocationAndFetchWeather();
         appUpdates.checkForUpdate(false, null);
         askForOvernightUpdatesOnce();
+    }
+
+    /** Applies the clock face, numerals and colors chosen in Display settings. */
+    private void applyDisplaySettings() {
+        int background = DisplaySettings.color(sharedPreferences, DisplaySettings.PREF_COLOR_BACKGROUND);
+        int clock = DisplaySettings.color(sharedPreferences, DisplaySettings.PREF_COLOR_CLOCK);
+        int date = DisplaySettings.color(sharedPreferences, DisplaySettings.PREF_COLOR_DATE);
+
+        findViewById(R.id.rootLayout).setBackgroundColor(background);
+        toolbar.setBackgroundColor(background);
+        toolbar.setTitleTextColor(clock);
+        toolbar.setSubtitleTextColor(clock);
+        if (toolbar.getOverflowIcon() != null) toolbar.getOverflowIcon().setTint(clock);
+
+        textViewTime.setTextColor(clock);
+        textViewDate.setTextColor(date);
+        textViewDay.setTextColor(date);
+        textViewBTC.setTextColor(DisplaySettings.color(sharedPreferences, DisplaySettings.PREF_COLOR_BTC));
+        textViewTicker.setTextColor(DisplaySettings.color(sharedPreferences, DisplaySettings.PREF_COLOR_BTC));
+        textViewWeather.setTextColor(DisplaySettings.color(sharedPreferences, DisplaySettings.PREF_COLOR_TEMP));
+
+        String face = DisplaySettings.clockFace(sharedPreferences);
+        boolean analog = !DisplaySettings.FACE_DIGITAL.equals(face);
+        textViewTime.setVisibility(analog ? View.INVISIBLE : View.VISIBLE);
+        analogClock.setVisibility(analog ? View.VISIBLE : View.GONE);
+        int shape = DisplaySettings.FACE_ANALOG_RECT.equals(face) ? AnalogClockView.SHAPE_RECT
+                : DisplaySettings.FACE_ANALOG_SQUARE.equals(face) ? AnalogClockView.SHAPE_SQUARE
+                : AnalogClockView.SHAPE_ROUND;
+        analogClock.configure(shape, DisplaySettings.romanNumerals(sharedPreferences), clock, date);
+
+        // Analog faces get the room: bold, shorter info text, and round/square faces spread it into the corners.
+        Typeface typeface = analog ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT;
+        for (TextView v : infoViews()) {
+            v.setTypeface(typeface);
+        }
+        textViewTicker.setTypeface(typeface);
+        bottomRowScale = analog ? 0.6f : 1f;
+        arrangeInfo(analog && shape != AnalogClockView.SHAPE_RECT);
+        fitInfoText();
     }
 
     /**

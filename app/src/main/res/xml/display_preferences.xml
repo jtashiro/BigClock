@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory app:title="Clock face">
+
+        <ListPreference
+            app:defaultValue="digital"
+            app:entries="@array/clock_face_entries"
+            app:entryValues="@array/clock_face_values"
+            app:key="clock_face"
+            app:title="Style"
+            app:useSimpleSummaryProvider="true" />
+
+        <ListPreference
+            app:defaultValue="arabic"
+            app:entries="@array/numerals_entries"
+            app:entryValues="@array/numerals_values"
+            app:key="numerals"
+            app:title="Numbers (analog)"
+            app:useSimpleSummaryProvider="true" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Colors">
+
+        <!-- Entries are filled in from DisplaySettings.PALETTES -->
+        <ListPreference
+            app:defaultValue="default"
+            app:key="palette"
+            app:title="Palette"
+            app:useSimpleSummaryProvider="true" />
+
+        <com.fiospace.bigclock.display.ColorPreference
+            app:key="color_background"
+            app:title="Background" />
+
+        <com.fiospace.bigclock.display.ColorPreference
+            app:key="color_clock"
+            app:title="Clock" />
+
+        <com.fiospace.bigclock.display.ColorPreference
+            app:key="color_date"
+            app:summary="Also the analog second hand"
+            app:title="Date" />
+
+        <com.fiospace.bigclock.display.ColorPreference
+            app:key="color_btc"
+            app:title="Bitcoin price" />
+
+        <com.fiospace.bigclock.display.ColorPreference
+            app:key="color_temp"
+            app:title="Temperature" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>
