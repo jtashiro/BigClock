@@ -1,6 +1,5 @@
 package com.fiospace.bigclock;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.preference.PreferenceManager;
@@ -534,6 +533,8 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         Log.d("MainActivity", "onCreateOptionsMenu called");
 
         getMenuInflater().inflate(R.menu.main_menu, menu);
+        menu.findItem(R.id.action_allow_overnight_updates)
+                .setChecked(OvernightStepBack.isEnabled(sharedPreferences));
 
         return true;
     }
@@ -561,10 +562,15 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         }
 
         if (item.getItemId() == R.id.action_allow_overnight_updates) {
-            if (OvernightStepBack.canReturn(this)) {
-                Toast.makeText(this, "Overnight updates are allowed", Toast.LENGTH_SHORT).show();
+            boolean enable = !OvernightStepBack.isEnabled(sharedPreferences);
+            sharedPreferences.edit().putBoolean(OvernightStepBack.PREF_ENABLED, enable).apply();
+            item.setChecked(enable);
+            if (!enable) {
+                Toast.makeText(this, "Overnight updates are off", Toast.LENGTH_SHORT).show();
+            } else if (OvernightStepBack.canReturn(this)) {
+                Toast.makeText(this, "Overnight updates are on", Toast.LENGTH_SHORT).show();
             } else {
-                Toast.makeText(this, "Turn on \"Allow display over other apps\" for BigClock",
+                Toast.makeText(this, "Overnight updates are on. Turn on \"Allow display over other apps\" for BigClock",
                         Toast.LENGTH_LONG).show();
                 OvernightStepBack.openPermissionSettings(this);
             }
@@ -584,7 +590,6 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         applyDisplaySettings();
         getLocationAndFetchWeather();
         appUpdates.checkForUpdate(false, null);
-        askForOvernightUpdatesOnce();
     }
 
     /** Applies the clock face, numerals and colors chosen in Display settings. */
@@ -624,27 +629,6 @@ public class MainActivity extends AppCompatActivity implements SharedPreferences
         bottomRowScale = analog ? 0.6f : 1f;
         arrangeInfo(analog && shape != AnalogClockView.SHAPE_RECT);
         fitInfoText();
-    }
-
-    /**
-     * Overnight updates are on by default, but on Android 10+ they need "Display over other apps", which only the user (or adb)
-     * can grant. Ask for it once; afterwards it stays available from the menu ("Allow overnight updates").
-     */
-    private void askForOvernightUpdatesOnce() {
-        if (OvernightStepBack.canReturn(this)
-                || sharedPreferences.getBoolean(OvernightStepBack.PREF_PERMISSION_ASKED, false)) {
-            return;
-        }
-        sharedPreferences.edit().putBoolean(OvernightStepBack.PREF_PERMISSION_ASKED, true).apply();
-        new AlertDialog.Builder(this)
-                .setTitle("Allow overnight updates?")
-                .setMessage("Google Play won't update BigClock while it is on screen. When an update is available, BigClock "
-                        + "steps aside for about 20 minutes around 3 AM so Play can install it, then comes back.\n\n"
-                        + "To come back by itself, BigClock needs \"Display over other apps\". On the next screen, turn it on "
-                        + "for BigClock.")
-                .setPositiveButton("Allow", (d, w) -> OvernightStepBack.openPermissionSettings(this))
-                .setNegativeButton("Not now", null)
-                .show();
     }
 
     @Override

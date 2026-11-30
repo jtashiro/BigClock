@@ -16,5 +16,7 @@
     <item
         android:id="@+id/action_allow_overnight_updates"
         android:title="Allow overnight updates"
+        android:checkable="true"
+        android:checked="false"
         app:showAsAction="never" />
 </menu>

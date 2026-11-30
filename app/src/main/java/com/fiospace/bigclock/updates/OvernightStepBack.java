@@ -34,13 +34,21 @@ public final class OvernightStepBack {
     private static final String PREF_LAST_DAY = "OVERNIGHT_STEP_BACK_DAY";
     /** Set once BigClock has asked for "Display over other apps", so it asks only once. */
     public static final String PREF_PERMISSION_ASKED = "OVERNIGHT_PERMISSION_ASKED";
+    /** The menu's "Allow overnight updates" switch. Off by default. */
+    public static final String PREF_ENABLED = "OVERNIGHT_UPDATES_ENABLED";
     /** Set while stepped back; ReturnToClockReceiver only relaunches when it is set. */
     public static final String PREF_STEPPED_BACK = "OVERNIGHT_STEPPED_BACK";
 
     private OvernightStepBack() {}
 
+    /** Whether the user has turned on "Allow overnight updates" (off by default). */
+    public static boolean isEnabled(SharedPreferences prefs) {
+        return prefs.getBoolean(PREF_ENABLED, false);
+    }
+
     /** Called from the clock tick. Does a fresh update check at most once per night. */
     public static void maybeStepBack(Activity activity, SharedPreferences prefs, AppUpdateHelper updates) {
+        if (!isEnabled(prefs)) return;
         Calendar now = Calendar.getInstance();
         if (now.get(Calendar.HOUR_OF_DAY) != STEP_BACK_HOUR) return;
         int today = now.get(Calendar.YEAR) * 1000 + now.get(Calendar.DAY_OF_YEAR);
